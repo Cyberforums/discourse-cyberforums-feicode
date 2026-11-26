@@ -9,7 +9,7 @@ module ::CyberforumsFeicode
   # switches status tags to `status-resolved`, triggers Boards sync, posts a concise
   # Chinese resolution reply, and optionally closes the topic.
   module ResolutionHandler
-    SHORTHAND_REF_RE = /(?:^|[^A-Za-z0-9_])cyberforums#(\d{1,10})\b/i.freeze
+    SHORTHAND_REF_RE = /(?:^|[^A-Za-z0-9_])cyberforums#(\d{1,10})(?![0-9])/i.freeze
     DEFAULT_FORUM_HOST = "meta.cyberforums.com"
 
     module_function
@@ -20,7 +20,7 @@ module ::CyberforumsFeicode
       info = extract_event_info(event_name, payload)
       return { status: "ignored", reason: "event_not_applicable" } unless info
 
-      topic_ids = extract_topic_ids("#{info[:title]}\n#{info[:body]}")
+      topic_ids = extract_topic_ids_from_payload(event_name, payload)
       return { status: "ignored", reason: "no_topic_references" } if topic_ids.empty?
 
       resolved = []
@@ -41,6 +41,45 @@ module ::CyberforumsFeicode
         resolved: resolved,
         skipped: skipped,
       }
+    end
+
+    def extract_topic_ids_from_payload(event_name, payload)
+      return [] unless payload.is_a?(Hash)
+
+      chunks = []
+      issue = payload["issue"]
+      pr = payload["pull_request"]
+
+      if issue.is_a?(Hash)
+        chunks << issue["title"]
+        chunks << issue["body"]
+        if issue["pull_request"].is_a?(Hash)
+          chunks << issue["pull_request"]["title"]
+          chunks << issue["pull_request"]["body"]
+          chunks << issue["pull_request"]["description"]
+        end
+      end
+
+      if pr.is_a?(Hash)
+        chunks << pr["title"]
+        chunks << pr["body"]
+        chunks << pr["description"]
+        chunks << pr["merge_commit_message"]
+        if pr["commits"].is_a?(Array)
+          pr["commits"].each { |c| chunks << c["message"] if c.is_a?(Hash) }
+        end
+      end
+
+      if payload["commits"].is_a?(Array)
+        payload["commits"].each { |c| chunks << c["message"] if c.is_a?(Hash) }
+      end
+
+      if payload["review"].is_a?(Hash)
+        chunks << payload["review"]["body"]
+      end
+
+      combined = chunks.map(&:to_s).reject(&:empty?).join("\n")
+      extract_topic_ids(combined)
     end
 
     def extract_event_info(event_name, payload)
@@ -95,9 +134,19 @@ module ::CyberforumsFeicode
       ids = []
       hosts = forum_hosts
       host_pattern = hosts.map { |h| Regexp.escape(h) }.join("|")
-      url_re = %r{https?://(?:#{host_pattern})/t/(?:[^/\s?#]+/)?(\d{1,10})(?:/\d+)?(?:[/?#\s)|\]`"'，。：:;,.]|$)}i
+      url_re = %r{
+        https?://(?:#{host_pattern})/t/
+        (?:
+          (\d{1,10})(?:/\d+)? |
+          [^/\s?#]+/(\d{1,10})(?:/\d+)?
+        )
+        (?=[/?#\s)\]>`"'，。：:;,.）】【》]|$)
+      }ix
 
-      str.scan(url_re) { |match| ids << match[0].to_i }
+      str.scan(url_re) do |direct_id, slug_id|
+        tid = (direct_id || slug_id).to_i
+        ids << tid if tid > 0
+      end
       str.scan(SHORTHAND_REF_RE) { |match| ids << match[0].to_i }
 
       ids.select { |id| id > 0 }.uniq

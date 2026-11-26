@@ -1,0 +1,164 @@
+// Cyberforums FeiCode Category Release Bar
+// Matches Brand Hub visual contract: calm light surface, zero colored top stripe,
+// zero inline styles, CJK regular weight (400), light/dark Discourse CSS variables.
+
+.cf-feicode-release-bar-anchor {
+  display: block;
+}
+
+.cf-feicode-release-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.625rem 1rem;
+  margin: 0 0 1rem;
+  padding: 0.6875rem 1rem;
+  background-color: var(--primary-very-low);
+  border: 1px solid var(--primary-low);
+  border-radius: 10px;
+  color: var(--primary);
+  font-weight: 400;
+  box-shadow: none;
+}
+
+.cf-feicode-release-bar__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.625rem;
+  min-width: 0;
+  flex: 1 1 18rem;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.cf-feicode-release-bar__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3125rem;
+  color: var(--primary-medium);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
+.cf-feicode-release-bar__icon {
+  width: 0.8125rem;
+  height: 0.8125rem;
+  color: var(--primary-medium);
+  flex-shrink: 0;
+}
+
+.cf-feicode-release-bar__repo {
+  color: var(--primary);
+  font-weight: 400;
+  text-decoration: none;
+  word-break: break-word;
+
+  &:hover {
+    color: var(--tertiary);
+    text-decoration: underline;
+  }
+}
+
+.cf-feicode-release-bar__tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.0625rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid var(--tertiary-low);
+  background-color: var(--tertiary-very-low);
+  color: var(--tertiary);
+  font-size: 0.75rem;
+  font-weight: 400;
+  line-height: 1.45;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.cf-feicode-release-bar__date,
+.cf-feicode-release-bar__size {
+  font-size: 0.8125rem;
+  color: var(--primary-medium);
+  font-weight: 400;
+}
+
+.cf-feicode-release-bar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4375rem;
+  flex: 0 1 auto;
+}
+
+.cf-feicode-release-bar__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3125rem;
+  padding: 0.3125rem 0.6875rem;
+  border-radius: 7px;
+  border: 1px solid var(--primary-low);
+  background-color: var(--secondary);
+  color: var(--primary-high);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.35;
+  text-decoration: none;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+
+  &:hover {
+    border-color: var(--primary-low-mid);
+    color: var(--primary);
+    text-decoration: none;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--tertiary);
+    outline-offset: 2px;
+  }
+}
+
+.cf-feicode-release-bar__btn--primary {
+  border-color: var(--tertiary-low);
+  background-color: var(--tertiary-very-low);
+  color: var(--tertiary);
+
+  .cf-feicode-release-bar__btn-icon {
+    color: var(--tertiary);
+  }
+
+  &:hover {
+    border-color: var(--tertiary);
+    background-color: var(--tertiary-low);
+    color: var(--tertiary);
+  }
+}
+
+.cf-feicode-release-bar__btn-icon {
+  width: 0.8125rem;
+  height: 0.8125rem;
+  color: var(--primary-medium);
+  flex-shrink: 0;
+}
+
+@media (max-width: 767px) {
+  .cf-feicode-release-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.625rem;
+    padding: 0.75rem 0.875rem;
+    border-radius: 8px;
+  }
+
+  .cf-feicode-release-bar__meta {
+    flex: 1 1 auto;
+  }
+
+  .cf-feicode-release-bar__actions {
+    width: 100%;
+    gap: 0.375rem;
+  }
+
+  .cf-feicode-release-bar__btn {
+    padding: 0.3125rem 0.625rem;
+  }
+}

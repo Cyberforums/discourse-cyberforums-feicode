@@ -9,6 +9,14 @@ module ::CyberforumsFeicode
     DEFAULT_BASE_URL = "https://feicode.com"
     DEFAULT_DOWNLOADS_BASE_URL = "https://downloads.feicode.com"
     DEFAULT_SYNC_TAG = "sync-to-feicode"
+    DEFAULT_CATEGORY_BAR_CACHE_MINUTES = 10
+    DEFAULT_LABEL_STATUS_MAP = {
+      "planned" => "status-planned",
+      "in-progress" => "status-in-progress",
+      "waiting-user" => "status-waiting-user",
+      "triage" => "status-triage",
+    }.freeze
+    STATUS_TAG_RE = /\Astatus-[a-z0-9-]{1,40}\z/.freeze
 
     # Hard-denied private categories (Manager=3, VM Collab=23, Shenshou=56).
     PRIVATE_CATEGORY_IDS = [3, 23, 56].freeze
@@ -59,6 +67,45 @@ module ::CyberforumsFeicode
 
     def onebox_active?
       enabled? && !!SiteSetting.try(:cyberforums_feicode_onebox_enabled)
+    end
+
+    def category_bar_active?
+      enabled? && !!SiteSetting.try(:cyberforums_feicode_category_bar_enabled)
+    end
+
+    def category_bar_cache_minutes
+      raw = SiteSetting.try(:cyberforums_feicode_category_bar_cache_minutes).to_i
+      return DEFAULT_CATEGORY_BAR_CACHE_MINUTES if raw <= 0
+
+      [[raw, 1].max, 120].min
+    end
+
+    def label_status_map
+      raw = SiteSetting.try(:cyberforums_feicode_label_status_map_json).to_s.strip
+      parsed =
+        if raw.empty?
+          DEFAULT_LABEL_STATUS_MAP
+        else
+          JSON.parse(raw)
+        end
+      return {} unless parsed.is_a?(Hash)
+
+      result = {}
+      parsed.each do |k, v|
+        label = k.to_s.strip.downcase
+        tag = v.to_s.strip.downcase
+        next if label.empty? || !STATUS_TAG_RE.match?(tag)
+        next if tag == RESOLVED_STATUS_TAG
+
+        result[label] = tag
+      end
+      result
+    rescue JSON::ParserError
+      DEFAULT_LABEL_STATUS_MAP.dup
+    end
+
+    def managed_status_tags(map = label_status_map)
+      (CONFLICTING_STATUS_TAGS + map.values).map(&:downcase).uniq
     end
 
     def base_url
@@ -146,6 +193,47 @@ module ::CyberforumsFeicode
       return nil unless REPO_FULL_NAME_RE.match?(raw_repo)
 
       raw_repo
+    end
+
+    def whitelisted_public_repos
+      map = repo_map
+      private_repos = {}
+      public_repos = {}
+
+      map["repos"].each do |repo_key, cid|
+        name = repo_key.to_s.strip
+        next unless REPO_FULL_NAME_RE.match?(name)
+
+        if public_category?(cid)
+          public_repos[name.downcase] ||= name
+        else
+          private_repos[name.downcase] = true
+        end
+      end
+
+      map["category_default_repos"].each do |cid, repo_val|
+        name = repo_val.to_s.strip
+        next unless REPO_FULL_NAME_RE.match?(name)
+        next unless public_category?(cid)
+        next if private_repos[name.downcase]
+
+        public_repos[name.downcase] ||= name
+      end
+
+      public_repos.reject! { |k, _| private_repos[k] }
+      public_repos.values
+    end
+
+    def canonical_whitelisted_repo(full_name)
+      target = full_name.to_s.strip
+      return nil unless REPO_FULL_NAME_RE.match?(target)
+
+      target_down = target.downcase
+      whitelisted_public_repos.find { |r| r.downcase == target_down }
+    end
+
+    def public_repo_whitelisted?(full_name)
+      !canonical_whitelisted_repo(full_name).nil?
     end
 
     def public_category?(category_id, category = nil)

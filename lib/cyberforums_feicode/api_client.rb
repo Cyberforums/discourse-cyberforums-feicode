@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "cgi"
 require "json"
 require "net/http"
 require "uri"
@@ -14,7 +15,8 @@ module ::CyberforumsFeicode
     READ_TIMEOUT = 4
     WRITE_TIMEOUT = 8
     MAX_RESPONSE_BYTES = 524_288 # 512 KiB
-    USER_AGENT = "discourse-cyberforums-feicode/0.1.0"
+    USER_AGENT = "discourse-cyberforums-feicode/0.2.0"
+    CHECKSUM_EXTS = %w[.sha256 .sha512 .md5 .asc .sig].freeze
 
     class << self
       # Optional test hook: proc/lambda receiving (method, uri, headers, body, timeout)
@@ -36,6 +38,88 @@ module ::CyberforumsFeicode
         JSON.parse(body)
       rescue JSON::ParserError, StandardError
         nil
+      end
+
+      def fetch_repo_info(owner, repo, timeout: READ_TIMEOUT)
+        o = owner.to_s.strip
+        r = repo.to_s.strip
+        return nil unless UrlParser.valid_owner_repo?(o, r)
+
+        data = get_public_json("/api/v1/repos/#{o}/#{r}", timeout: timeout)
+        return nil unless data.is_a?(Hash) && data["full_name"] && data["private"] != true
+
+        data
+      end
+
+      def fetch_latest_release(owner, repo, timeout: READ_TIMEOUT)
+        o = owner.to_s.strip
+        r = repo.to_s.strip
+        return nil unless UrlParser.valid_owner_repo?(o, r)
+
+        releases = get_public_json("/api/v1/repos/#{o}/#{r}/releases?limit=10", timeout: timeout)
+        return nil unless releases.is_a?(Array)
+
+        latest = releases.find do |rel|
+          rel.is_a?(Hash) &&
+            !rel["tag_name"].to_s.strip.empty? &&
+            rel["draft"] != true &&
+            rel["prerelease"] != true
+        end
+        return nil unless latest
+
+        tag_name = Config.strip_emoji(latest["tag_name"].to_s.strip)
+        return nil if tag_name.empty?
+
+        rel_name = Config.strip_emoji(latest["name"].to_s.strip)
+        rel_name = tag_name if rel_name.empty?
+
+        published_at = latest["published_at"].to_s.strip
+        published_at = latest["created_at"].to_s.strip if published_at.empty?
+
+        raw_html_url = latest["html_url"].to_s.strip
+        html_url =
+          if raw_html_url.start_with?("https://", "http://")
+            raw_html_url
+          else
+            "#{Config.base_url}/#{o}/#{r}/releases/tag/#{CGI.escape(tag_name)}"
+          end
+
+        primary_asset = select_primary_asset(latest["assets"])
+        download_url = nil
+        asset_name = nil
+        asset_size = nil
+
+        if primary_asset
+          rewritten = Config.rewrite_download_url(primary_asset["browser_download_url"].to_s)
+          download_url = rewritten unless rewritten.empty?
+          cleaned_asset = Config.strip_emoji(primary_asset["name"].to_s.strip)
+          asset_name = cleaned_asset unless cleaned_asset.empty?
+          raw_size = primary_asset["size"].to_i
+          asset_size = raw_size if raw_size > 0
+        end
+
+        {
+          tag_name: tag_name,
+          name: rel_name,
+          published_at: published_at,
+          html_url: html_url,
+          download_url: download_url,
+          asset_name: asset_name,
+          asset_size: asset_size,
+        }
+      end
+
+      def select_primary_asset(raw_assets)
+        items = Array(raw_assets).select do |a|
+          a.is_a?(Hash) && !a["name"].to_s.strip.empty? && !a["browser_download_url"].to_s.strip.empty?
+        end
+        return nil if items.empty?
+
+        primary = items.reject do |a|
+          lower = a["name"].to_s.strip.downcase
+          CHECKSUM_EXTS.any? { |ext| lower.end_with?(ext) }
+        end
+        (primary.empty? ? items : primary).first
       end
 
       def create_issue(owner:, repo:, title:, body:, token: Config.api_token, timeout: WRITE_TIMEOUT)

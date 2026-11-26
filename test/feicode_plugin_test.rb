@@ -17,6 +17,12 @@ class Object
   end
 end
 
+class Integer
+  def minutes
+    self * 60
+  end
+end
+
 module ActiveSupport
   module SecurityUtils
     def self.secure_compare(a, b)
@@ -31,8 +37,11 @@ module ActiveSupport
 end
 
 class MemoryCache
+  attr_reader :last_expires_in
+
   def initialize
     @store = {}
+    @last_expires_in = nil
   end
 
   def read(key)
@@ -40,11 +49,45 @@ class MemoryCache
   end
 
   def write(key, value, expires_in: nil)
+    @last_expires_in = expires_in
     @store[key] = value
+  end
+
+  def fetch(key, expires_in: nil)
+    return @store[key] if @store.key?(key)
+
+    @last_expires_in = expires_in
+    val = yield
+    @store[key] = val unless val.nil?
+    val
   end
 
   def clear
     @store.clear
+    @last_expires_in = nil
+  end
+end
+
+module PluginStore
+  @data = {}
+
+  class << self
+    def reset!
+      @data = {}
+    end
+
+    def get(plugin_name, key)
+      val = @data[[plugin_name.to_s, key.to_s]]
+      val.nil? ? nil : Marshal.load(Marshal.dump(val))
+    end
+
+    def set(plugin_name, key, value)
+      @data[[plugin_name.to_s, key.to_s]] = Marshal.load(Marshal.dump(value))
+    end
+
+    def remove(plugin_name, key)
+      @data.delete([plugin_name.to_s, key.to_s])
+    end
   end
 end
 
@@ -66,6 +109,11 @@ module Discourse
 
   UserStub = Struct.new(:id, :username)
   SYSTEM_USER = UserStub.new(-1, "system")
+  @cache = MemoryCache.new
+
+  def self.cache
+    @cache
+  end
 
   def self.base_url
     "https://meta.cyberforums.com"
@@ -86,43 +134,60 @@ module SiteSetting
                   :cyberforums_feicode_sync_tag,
                   :cyberforums_feicode_repo_map_json,
                   :cyberforums_feicode_auto_close_on_resolve,
-                  :cyberforums_feicode_onebox_enabled
+                  :cyberforums_feicode_onebox_enabled,
+                  :cyberforums_feicode_category_bar_enabled,
+                  :cyberforums_feicode_category_bar_cache_minutes,
+                  :cyberforums_feicode_label_status_map_json
   end
 end
 
 FakeTag = Struct.new(:name)
 FakePost = Struct.new(:id, :topic_id, :topic, :raw, :user)
-FakeCategory = Struct.new(:id, :name, :read_restricted)
+FakeCategory = Struct.new(:id, :name, :read_restricted) do
+  def read_restricted?
+    !!read_restricted
+  end
+end
 
 class FakeTopic
-  attr_accessor :id, :title, :category_id, :category, :tags, :archetype,
-                :deleted_at, :closed, :user, :first_post, :custom_fields,
-                :status_updates
+  attr_accessor :id, :title, :slug, :category_id, :category, :tags, :archetype,
+                :deleted_at, :visible, :created_at, :closed, :user, :first_post,
+                :custom_fields, :status_updates
 
   def initialize(
     id:,
     title: "测试话题",
+    slug: nil,
     category_id: 2,
     category: nil,
     tags: [],
     archetype: "regular",
     deleted_at: nil,
+    visible: true,
+    created_at: Time.now,
     closed: false,
     user: nil,
     first_post: nil
   )
     @id = id
     @title = title
+    @slug = slug || "topic-#{id}"
     @category_id = category_id
     @category = category || Category.find_by(id: category_id)
     @tags = tags.map { |t| t.is_a?(FakeTag) ? t : FakeTag.new(t.to_s) }
     @archetype = archetype
     @deleted_at = deleted_at
+    @visible = visible
+    @created_at = created_at
     @closed = closed
     @user = user || Discourse::UserStub.new(10, "alice")
     @first_post = first_post || FakePost.new(id * 10, id, self, "这是问题复现步骤详情。", @user)
     @custom_fields = {}
     @status_updates = []
+  end
+
+  def relative_url
+    "/t/#{@slug}/#{@id}"
   end
 
   def closed?
@@ -158,6 +223,38 @@ class Category
   end
 end
 
+class TopicQueryRelation
+  def initialize(topics)
+    @topics = topics
+  end
+
+  def where(conditions)
+    filtered = @topics.select do |t|
+      conditions.all? do |k, v|
+        if k == :tags && v.is_a?(Hash)
+          t.tags.any? { |tag| tag.name.to_s == v[:name].to_s }
+        elsif v.nil?
+          t.public_send(k).nil?
+        else
+          t.public_send(k) == v
+        end
+      end
+    end
+    TopicQueryRelation.new(filtered)
+  end
+
+  def order(spec)
+    col, dir = spec.first
+    sorted = @topics.sort_by { |t| t.public_send(col) }
+    sorted.reverse! if dir == :desc
+    TopicQueryRelation.new(sorted)
+  end
+
+  def first
+    @topics.first
+  end
+end
+
 class Topic
   @records = {}
 
@@ -174,6 +271,10 @@ class Topic
 
     def find_by(id:)
       @records[id.to_i]
+    end
+
+    def joins(_assoc)
+      TopicQueryRelation.new(@records.values)
     end
   end
 end
@@ -218,9 +319,18 @@ end
 
 class Guardian
   attr_reader :user
+  attr_accessor :can_see_override
 
-  def initialize(user)
+  def initialize(user = nil)
     @user = user
+    @can_see_override = nil
+  end
+
+  def can_see?(obj)
+    return @can_see_override unless @can_see_override.nil?
+    return false if obj.respond_to?(:read_restricted?) && obj.read_restricted?
+
+    true
   end
 end
 
@@ -299,10 +409,17 @@ end
 
 class ApplicationController
   def self.requires_plugin(*); end
+  def self.requires_login(*); end
+  def self.before_action(*); end
   def self.skip_before_action(*); end
 
-  attr_accessor :request
+  attr_accessor :request, :params, :guardian
   attr_reader :rendered
+
+  def initialize
+    @params = {}
+    @guardian = Guardian.new(nil)
+  end
 
   def render(json:, status: :ok)
     @rendered = { json: json, status: status }
@@ -313,6 +430,7 @@ FakeRequest = Struct.new(:raw_post, :headers)
 
 module CyberforumsFeicode
   PLUGIN_NAME = "discourse-cyberforums-feicode"
+  VERSION = "0.2.0"
 end
 
 require_relative "../lib/cyberforums_feicode/config"
@@ -320,14 +438,20 @@ require_relative "../lib/cyberforums_feicode/url_parser"
 require_relative "../lib/cyberforums_feicode/api_client"
 require_relative "../lib/cyberforums_feicode/onebox_engine"
 require_relative "../lib/cyberforums_feicode/webhook_verifier"
+require_relative "../lib/cyberforums_feicode/webhook_log"
 require_relative "../lib/cyberforums_feicode/release_handler"
 require_relative "../lib/cyberforums_feicode/resolution_handler"
+require_relative "../lib/cyberforums_feicode/label_sync_handler"
 require_relative "../lib/cyberforums_feicode/issue_creator"
 require_relative "../app/controllers/cyberforums_feicode/webhooks_controller"
+require_relative "../app/controllers/cyberforums_feicode/category_releases_controller"
+require_relative "../app/controllers/cyberforums_feicode/admin_controller"
 
 class FeicodePluginTest < Minitest::Test
   def setup
     Rails.cache.clear
+    Discourse.cache.clear
+    PluginStore.reset!
     Category.reset!
     Topic.reset!
     TopicCustomField.reset!
@@ -362,6 +486,14 @@ class FeicodePluginTest < Minitest::Test
     )
     SiteSetting.cyberforums_feicode_auto_close_on_resolve = false
     SiteSetting.cyberforums_feicode_onebox_enabled = true
+    SiteSetting.cyberforums_feicode_category_bar_enabled = true
+    SiteSetting.cyberforums_feicode_category_bar_cache_minutes = 10
+    SiteSetting.cyberforums_feicode_label_status_map_json = JSON.generate(
+      "planned" => "status-planned",
+      "in-progress" => "status-in-progress",
+      "waiting-user" => "status-waiting-user",
+      "triage" => "status-triage",
+    )
   end
 
   def teardown
@@ -850,5 +982,329 @@ class FeicodePluginTest < Minitest::Test
                  CyberforumsFeicode::IssueCreator.on_topic_tags_changed(pub, { new_tag_names: %w[sync-to-feicode] })[:reason]
 
     assert_equal 0, api_calls
+  end
+
+  # =========================================================================
+  # 6. v0.2.0: ApiClient.fetch_latest_release & CategoryReleasesController
+  # =========================================================================
+
+  def test_fetch_latest_release_skips_draft_prerelease_and_rewrites_downloads
+    seen_auth = []
+    CyberforumsFeicode::ApiClient.http_adapter = lambda do |_method, uri, headers, _body, _timeout|
+      seen_auth << headers["Authorization"]
+      assert_equal "/api/v1/repos/WenPai-org/motucloud/releases?limit=10", uri.request_uri
+      [200, JSON.generate([
+        { "tag_name" => "v3.0.0", "name" => "Draft", "draft" => true, "prerelease" => false },
+        { "tag_name" => "v2.9.0-rc.1", "name" => "RC1", "draft" => false, "prerelease" => true },
+        {
+          "tag_name" => "v2.8.0",
+          "name" => "MotuCloud v2.8.0 🚀",
+          "draft" => false,
+          "prerelease" => false,
+          "published_at" => "2026-11-26T08:30:00Z",
+          "html_url" => "https://feicode.com/WenPai-org/motucloud/releases/tag/v2.8.0",
+          "assets" => [
+            {
+              "name" => "motucloud-2.8.0.zip.sha256",
+              "size" => 96,
+              "browser_download_url" => "https://feicode.com/WenPai-org/motucloud/releases/download/v2.8.0/motucloud-2.8.0.zip.sha256",
+            },
+            {
+              "name" => "motucloud-2.8.0.zip",
+              "size" => 2_457_600,
+              "browser_download_url" => "https://feicode.com/WenPai-org/motucloud/releases/download/v2.8.0/motucloud-2.8.0.zip",
+            },
+          ],
+        },
+      ])]
+    end
+
+    rel = CyberforumsFeicode::ApiClient.fetch_latest_release("WenPai-org", "motucloud")
+    refute_nil rel
+    assert_equal "v2.8.0", rel[:tag_name]
+    assert_equal "MotuCloud v2.8.0", rel[:name]
+    assert_equal "2026-11-26T08:30:00Z", rel[:published_at]
+    assert_equal "https://feicode.com/WenPai-org/motucloud/releases/tag/v2.8.0", rel[:html_url]
+    assert_equal "https://downloads.feicode.com/WenPai-org/motucloud/releases/download/v2.8.0/motucloud-2.8.0.zip", rel[:download_url]
+    assert_equal "motucloud-2.8.0.zip", rel[:asset_name]
+    assert_equal 2_457_600, rel[:asset_size]
+    assert_equal [nil], seen_auth
+
+    assert_nil CyberforumsFeicode::ApiClient.fetch_latest_release("../bad", "repo")
+  end
+
+  def test_category_releases_controller_caches_attaches_changelog_and_blocks_private
+    Topic.register(FakeTopic.new(id: 601, slug: "motucloud-v2-8-0", category_id: 6, tags: %w[changelog]))
+    calls = 0
+    CyberforumsFeicode::ApiClient.http_adapter = lambda do |_method, _uri, _headers, _body, _timeout|
+      calls += 1
+      [200, JSON.generate([
+        {
+          "tag_name" => "v2.8.0",
+          "name" => "v2.8.0",
+          "draft" => false,
+          "prerelease" => false,
+          "published_at" => "2026-11-26T08:30:00Z",
+          "html_url" => "https://feicode.com/WenPai-org/motucloud/releases/tag/v2.8.0",
+          "assets" => [
+            {
+              "name" => "motucloud-2.8.0.zip",
+              "size" => 1024,
+              "browser_download_url" => "https://feicode.com/WenPai-org/motucloud/releases/download/v2.8.0/motucloud-2.8.0.zip",
+            },
+          ],
+        },
+      ])]
+    end
+
+    ctrl = CyberforumsFeicode::CategoryReleasesController.new
+    ctrl.params = { category_id: "6" }
+    ctrl.show
+    assert_equal :ok, ctrl.rendered[:status]
+    rel = ctrl.rendered[:json][:release]
+    refute_nil rel
+    assert_equal "WenPai-org/motucloud", rel[:repo]
+    assert_equal "v2.8.0", rel[:tag_name]
+    assert_equal "/t/motucloud-v2-8-0/601", rel[:changelog_topic_url]
+    assert_includes rel[:download_url], "https://downloads.feicode.com/"
+    assert_equal 600, Discourse.cache.last_expires_in
+    assert_equal 1, calls
+
+    # Second hit uses Discourse.cache without HTTP call
+    ctrl.show
+    assert_equal 1, calls
+
+    # Private / read_restricted categories and guardian denial return { release: nil } with zero HTTP calls
+    [3, 23, 56, 99, 999].each do |cid|
+      ctrl.params = { category_id: cid.to_s }
+      ctrl.show
+      assert_nil ctrl.rendered[:json][:release], "Expected nil release for category #{cid}"
+    end
+    ctrl.guardian.can_see_override = false
+    ctrl.params = { category_id: "6" }
+    ctrl.show
+    assert_nil ctrl.rendered[:json][:release]
+    ctrl.guardian.can_see_override = nil
+
+    # Disabled category bar returns { release: nil }
+    SiteSetting.cyberforums_feicode_category_bar_enabled = false
+    ctrl.show
+    assert_nil ctrl.rendered[:json][:release]
+
+    # Network error degrades gracefully without raising 500
+    SiteSetting.cyberforums_feicode_category_bar_enabled = true
+    Discourse.cache.clear
+    CyberforumsFeicode::ApiClient.http_adapter = lambda { |*_args| raise Timeout::Error, "timed out" }
+    ctrl.show
+    assert_equal :ok, ctrl.rendered[:status]
+    assert_nil ctrl.rendered[:json][:release]
+  end
+
+  # =========================================================================
+  # 7. v0.2.0: WebhookLog ring buffer, WebhooksController logging, AdminController
+  # =========================================================================
+
+  def test_webhook_log_ring_buffer_truncates_at_50_and_scrubs_sensitive_data
+    65.times do |i|
+      CyberforumsFeicode::WebhookLog.record(
+        event: "ping",
+        delivery_id: "delivery-#{i + 1}",
+        repo: "WenPai-org/wpsss",
+        action: "ping",
+        status: "pong",
+        http_status: 200,
+        duration_ms: i,
+        summary: "ok #{i + 1} secret=test-webhook-secret-2026 token=test-api-token-secret alice@example.com 🚀",
+      )
+    end
+
+    logs = CyberforumsFeicode::WebhookLog.recent
+    assert_equal 50, logs.length
+    assert_equal "delivery-65", logs.first["delivery_id"]
+    assert_equal "delivery-16", logs.last["delivery_id"]
+
+    serialized = JSON.generate(logs)
+    refute_includes serialized, "test-webhook-secret-2026"
+    refute_includes serialized, "test-api-token-secret"
+    refute_includes serialized, "alice@example.com"
+    refute_includes serialized, "🚀"
+  end
+
+  def test_webhooks_controller_logs_all_branches_and_routes_label_sync
+    topic = FakeTopic.new(id: 701, category_id: 2, tags: %w[bug status-triage])
+    Topic.register(topic)
+    ctrl = CyberforumsFeicode::WebhooksController.new
+
+    # 403 invalid signature is logged without leaking secret
+    ctrl.request = FakeRequest.new('{"zen":"hi"}', { "X-Forgejo-Signature" => "a" * 64, "X-Forgejo-Event" => "ping", "X-Forgejo-Delivery" => "d-403" })
+    ctrl.receive
+    assert_equal :forbidden, ctrl.rendered[:status]
+
+    # 200 issues labeled dispatches to LabelSyncHandler and logs
+    labeled_body = JSON.generate(
+      "action" => "labeled",
+      "repository" => { "full_name" => "WenPai-org/wpsss" },
+      "label" => { "name" => "in-progress" },
+      "issue" => { "number" => 22, "state" => "open", "title" => "cyberforums#701", "body" => "", "labels" => [{ "name" => "in-progress" }] },
+    )
+    sig = CyberforumsFeicode::WebhookVerifier.compute_signature(labeled_body, SiteSetting.cyberforums_feicode_webhook_secret)
+    ctrl.request = FakeRequest.new(labeled_body, { "X-Forgejo-Signature" => sig, "X-Forgejo-Event" => "issues", "X-Forgejo-Delivery" => "d-200" })
+    ctrl.receive
+    assert_equal :ok, ctrl.rendered[:status]
+    assert_equal %w[bug status-in-progress], topic.tags.map(&:name)
+
+    logs = CyberforumsFeicode::WebhookLog.recent
+    assert_equal 2, logs.length
+    assert_equal "d-200", logs[0]["delivery_id"]
+    assert_equal 200, logs[0]["http_status"]
+    assert_equal "WenPai-org/wpsss", logs[0]["repo"]
+    assert_equal "labeled", logs[0]["action"]
+    assert_equal "d-403", logs[1]["delivery_id"]
+    assert_equal 403, logs[1]["http_status"]
+  end
+
+  def test_admin_controller_status_and_test_repo_whitelist_ssrf_guard
+    CyberforumsFeicode::WebhookLog.record(event: "ping", status: "pong", http_status: 200, duration_ms: 3, summary: "pong")
+
+    ctrl = CyberforumsFeicode::AdminController.new
+    ctrl.status
+    assert_equal :ok, ctrl.rendered[:status]
+    body = ctrl.rendered[:json]
+    assert_equal "0.2.0", body[:version]
+    assert_equal true, body[:webhook_secret_configured]
+    assert_equal true, body[:api_token_configured]
+    assert_equal 3, body[:repo_count]
+    assert_equal 1, body[:recent_logs].length
+    serialized = JSON.generate(body)
+    refute_includes serialized, "test-webhook-secret-2026"
+    refute_includes serialized, "test-api-token-secret"
+
+    # Non-whitelisted or private-mapped repo is strictly rejected (SSRF guard)
+    http_calls = 0
+    CyberforumsFeicode::ApiClient.http_adapter = lambda do |_method, uri, headers, _body, _timeout|
+      http_calls += 1
+      assert_nil headers["Authorization"]
+      if uri.path.end_with?("/releases")
+        [200, JSON.generate([{ "tag_name" => "v2.4.0", "draft" => false, "prerelease" => false }])]
+      else
+        [200, JSON.generate("full_name" => "WenPai-org/wpsss", "stars_count" => 55, "private" => false)]
+      end
+    end
+
+    %w[Evil/ssrf-target Internal/manager-repo ../etc/passwd].each do |bad_repo|
+      ctrl.params = { repo: bad_repo }
+      ctrl.test_repo
+      assert_equal :unprocessable_entity, ctrl.rendered[:status]
+      assert_equal "repo_not_whitelisted", ctrl.rendered[:json][:error]
+    end
+    assert_equal 0, http_calls
+
+    # Whitelisted public repo succeeds
+    ctrl.params = { repo: "WenPai-org/wpsss" }
+    ctrl.test_repo
+    assert_equal :ok, ctrl.rendered[:status]
+    assert_equal true, ctrl.rendered[:json][:ok]
+    assert_equal "v2.4.0", ctrl.rendered[:json][:latest_tag]
+    assert_equal 55, ctrl.rendered[:json][:stars]
+    assert_equal 2, http_calls
+  end
+
+  # =========================================================================
+  # 8. v0.2.0: LabelSyncHandler & Multi-topic ResolutionHandler idempotency
+  # =========================================================================
+
+  def test_label_sync_handler_maps_status_protects_private_and_resolved_and_reopens
+    pub = FakeTopic.new(id: 801, category_id: 2, tags: %w[bug status-triage])
+    resolved = FakeTopic.new(id: 802, category_id: 2, tags: %w[bug status-resolved])
+    priv = FakeTopic.new(id: 803, category_id: 3, tags: %w[status-triage])
+    [pub, resolved, priv].each { |t| Topic.register(t) }
+
+    labeled = {
+      "action" => "labeled",
+      "repository" => { "full_name" => "WenPai-org/wpsss" },
+      "label" => { "name" => "planned" },
+      "issue" => {
+        "number" => 31,
+        "state" => "open",
+        "title" => "排期 cyberforums#801",
+        "body" => "https://meta.cyberforums.com/t/-/802 cyberforums#803",
+        "labels" => [{ "name" => "planned" }],
+      },
+    }
+
+    res1 = CyberforumsFeicode::LabelSyncHandler.handle(labeled)
+    assert_equal "processed", res1[:status]
+    assert_equal [801], res1[:updated].map { |u| u[:topic_id] }
+    assert_equal %w[bug status-planned], pub.tags.map(&:name)
+    assert_equal %w[bug status-resolved], resolved.tags.map(&:name)
+    assert_equal %w[status-triage], priv.tags.map(&:name)
+    assert_equal [801], Boards::TopicSync.synced_topic_ids
+
+    # Idempotent repeat skips without extra Boards sync
+    res_dup = CyberforumsFeicode::LabelSyncHandler.handle(labeled)
+    assert_equal "skipped", res_dup[:status]
+    assert_equal 1, Boards::TopicSync.synced_topic_ids.length
+
+    # Unlabeled falls back to remaining mapped label, then clears when none left
+    unlabeled_fallback = {
+      "action" => "unlabeled",
+      "repository" => { "full_name" => "WenPai-org/wpsss" },
+      "label" => { "name" => "planned" },
+      "issue" => { "number" => 31, "state" => "open", "title" => "cyberforums#801", "body" => "", "labels" => [{ "name" => "waiting-user" }] },
+    }
+    CyberforumsFeicode::LabelSyncHandler.handle(unlabeled_fallback)
+    assert_equal %w[bug status-waiting-user], pub.tags.map(&:name)
+
+    # Explicit reopen transitions already-resolved public topic back, still blocks private
+    reopened = {
+      "action" => "reopened",
+      "repository" => { "full_name" => "WenPai-org/wpsss" },
+      "issue" => { "number" => 31, "state" => "open", "title" => "cyberforums#802 cyberforums#803", "body" => "", "labels" => [{ "name" => "in-progress" }] },
+    }
+    res_reopen = CyberforumsFeicode::LabelSyncHandler.handle(reopened)
+    assert_equal [802], res_reopen[:updated].map { |u| u[:topic_id] }
+    assert_equal %w[bug status-in-progress], resolved.tags.map(&:name)
+    assert_equal %w[status-triage], priv.tags.map(&:name)
+  end
+
+  def test_resolution_handler_extracts_multi_topic_refs_and_enforces_per_topic_idempotency
+    t1 = FakeTopic.new(id: 901, category_id: 2, tags: %w[status-in-progress])
+    t2 = FakeTopic.new(id: 902, category_id: 6, tags: %w[status-planned])
+    t3 = FakeTopic.new(id: 903, category_id: 2, tags: %w[status-triage])
+    t4 = FakeTopic.new(id: 904, category_id: 6, tags: %w[status-waiting-user])
+    t_priv = FakeTopic.new(id: 905, category_id: 23, tags: %w[status-planned])
+    [t1, t2, t3, t4, t_priv].each { |t| Topic.register(t) }
+
+    # Pre-mark t1 as already resolved by pr:WenPai-org/wpsss#95 to verify per-topic idempotency
+    TopicCustomField.create!(topic_id: 901, name: "feicode_resolved_refs", value: JSON.generate(["pr:WenPai-org/wpsss#95"]))
+
+    pr_payload = {
+      "action" => "closed",
+      "repository" => { "full_name" => "WenPai-org/wpsss" },
+      "pull_request" => {
+        "number" => 95,
+        "merged" => true,
+        "title" => "fix: 批量修复（https://meta.cyberforums.com/t/901/4）",
+        "body" => "关联 https://meta.cyberforums.com/t/slug-demo/902/2 与 cyberforums#902",
+        "description" => "补充修复（https://meta.cyberforums.com/t/-/903）与 cyberforums#905",
+        "html_url" => "https://feicode.com/WenPai-org/wpsss/pulls/95",
+      },
+      "commits" => [
+        { "message" => "chore: close cyberforums#904 and cyberforums#901" },
+      ],
+    }
+
+    res = CyberforumsFeicode::ResolutionHandler.handle("pull_request", pr_payload)
+    assert_equal "processed", res[:status]
+    assert_equal [902, 903, 904], res[:resolved].map { |r| r[:topic_id] }.sort
+    skipped_reasons = res[:skipped].each_with_object({}) { |s, h| h[s[:topic_id]] = s[:reason] }
+    assert_equal "duplicate", skipped_reasons[901]
+    assert_equal "private_or_restricted", skipped_reasons[905]
+    assert_equal 3, PostCreator.created.length
+
+    # Second full delivery creates zero duplicate replies
+    res2 = CyberforumsFeicode::ResolutionHandler.handle("pull_request", pr_payload)
+    assert_empty res2[:resolved]
+    assert_equal 3, PostCreator.created.length
   end
 end

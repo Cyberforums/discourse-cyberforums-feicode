@@ -9,6 +9,9 @@ zh_CN:
     cyberforums_feicode_repo_map_json: '仓库与分类双向映射 JSON，例如 {"repos":{"WenPai-org/wpsss":2},"category_default_repos":{"2":"WenPai-org/wp-china-yes"}}（私有分类 3/23/56 始终禁止写入）。'
     cyberforums_feicode_auto_close_on_resolve: "关联 FeiCode PR 合并或 Issue 关闭回流后，自动关闭对应论坛话题以释放投票额度。"
     cyberforums_feicode_onebox_enabled: "启用 FeiCode 公开仓库、Issue、PR、Release 与代码片段的富卡片 Onebox 渲染。"
+    cyberforums_feicode_category_bar_enabled: "在已映射公开仓库的板块顶部展示关联仓库最新正式 Release 轻条。"
+    cyberforums_feicode_category_bar_cache_minutes: "板块最新 Release 接口缓存时长（分钟，范围 1 至 120）。"
+    cyberforums_feicode_label_status_map_json: 'FeiCode Issue 标签到赛博论坛 TG#8 状态标签的映射 JSON，例如 {"planned":"status-planned","in-progress":"status-in-progress","waiting-user":"status-waiting-user","triage":"status-triage"}。'
   cyberforums_feicode:
     errors:
       webhook_secret_missing: "Webhook 密钥未配置。"

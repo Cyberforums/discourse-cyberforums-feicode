@@ -9,6 +9,9 @@ en:
     cyberforums_feicode_repo_map_json: 'JSON mapping between FeiCode repos and public category IDs, e.g. {"repos":{"WenPai-org/wpsss":2},"category_default_repos":{"2":"WenPai-org/wp-china-yes"}} (private categories 3/23/56 are always blocked).'
     cyberforums_feicode_auto_close_on_resolve: "Automatically close the linked forum topic when a FeiCode PR is merged or Issue is closed to release voting quota."
     cyberforums_feicode_onebox_enabled: "Enable rich FeiCode Onebox cards for public repositories, issues, pull requests, releases, and code snippets."
+    cyberforums_feicode_category_bar_enabled: "Display a compact latest-release bar on public categories mapped to a FeiCode repository."
+    cyberforums_feicode_category_bar_cache_minutes: "Cache duration in minutes for category latest-release lookups (1 to 120)."
+    cyberforums_feicode_label_status_map_json: 'JSON mapping from FeiCode issue labels to Discourse TG#8 status tags, e.g. {"planned":"status-planned","in-progress":"status-in-progress","waiting-user":"status-waiting-user","triage":"status-triage"}.'
   cyberforums_feicode:
     errors:
       webhook_secret_missing: "Webhook secret is not configured."
