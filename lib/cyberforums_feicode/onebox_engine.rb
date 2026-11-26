@@ -280,9 +280,11 @@ module ::Onebox
         !::CyberforumsFeicode::UrlParser.parse(other.to_s).nil?
       end
 
-      unless ::Onebox::Engine.instance_methods(false).include?(:initialize)
+      unless ::Onebox::Engine.instance_methods(false).include?(:initialize) ||
+               ::Onebox::Engine.private_instance_methods(false).include?(:initialize)
         def initialize(url, _timeout = nil)
           @url = url.to_s
+          @options = {}
         end
       end
 
