@@ -1,0 +1,16 @@
+zh_CN:
+  site_settings:
+    cyberforums_feicode_enabled: "启用赛博论坛与 FeiCode（菲码源库）深度集成插件。"
+    cyberforums_feicode_base_url: "FeiCode 站点根地址（默认 https://feicode.com，仅允许 HTTPS）。"
+    cyberforums_feicode_downloads_base_url: "FeiCode 发布产物国内加速下载域名（默认 https://downloads.feicode.com）。"
+    cyberforums_feicode_webhook_secret: "Forgejo/FeiCode Webhook 验签密钥（HMAC-SHA256，留空则拒绝所有 Webhook 请求）。"
+    cyberforums_feicode_api_token: "FeiCode API 访问令牌（仅用于论坛打标后自动创建 Issue，不会用于公开 Onebox 请求）。"
+    cyberforums_feicode_sync_tag: "触发论坛话题自动同步到 FeiCode 建 Issue 的标签名（默认 sync-to-feicode）。"
+    cyberforums_feicode_repo_map_json: '仓库与分类双向映射 JSON，例如 {"repos":{"WenPai-org/wpsss":2},"category_default_repos":{"2":"WenPai-org/wp-china-yes"}}（私有分类 3/23/56 始终禁止写入）。'
+    cyberforums_feicode_auto_close_on_resolve: "关联 FeiCode PR 合并或 Issue 关闭回流后，自动关闭对应论坛话题以释放投票额度。"
+    cyberforums_feicode_onebox_enabled: "启用 FeiCode 公开仓库、Issue、PR、Release 与代码片段的富卡片 Onebox 渲染。"
+  cyberforums_feicode:
+    errors:
+      webhook_secret_missing: "Webhook 密钥未配置。"
+      invalid_signature: "Webhook 签名校验失败。"
+      invalid_json: "Webhook 请求体不是合法的 JSON。"

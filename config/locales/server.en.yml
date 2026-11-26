@@ -1,0 +1,16 @@
+en:
+  site_settings:
+    cyberforums_feicode_enabled: "Enable Cyberforums deep integration with FeiCode (Forgejo)."
+    cyberforums_feicode_base_url: "FeiCode base URL (default: https://feicode.com; HTTPS only)."
+    cyberforums_feicode_downloads_base_url: "Accelerated download base URL for FeiCode release assets (default: https://downloads.feicode.com)."
+    cyberforums_feicode_webhook_secret: "Forgejo/FeiCode Webhook HMAC-SHA256 shared secret (requests are rejected while empty)."
+    cyberforums_feicode_api_token: "FeiCode API token used only when creating issues from tagged public topics (never sent on public Onebox requests)."
+    cyberforums_feicode_sync_tag: "Tag name that triggers automatic FeiCode issue creation on public topics (default: sync-to-feicode)."
+    cyberforums_feicode_repo_map_json: 'JSON mapping between FeiCode repos and public category IDs, e.g. {"repos":{"WenPai-org/wpsss":2},"category_default_repos":{"2":"WenPai-org/wp-china-yes"}} (private categories 3/23/56 are always blocked).'
+    cyberforums_feicode_auto_close_on_resolve: "Automatically close the linked forum topic when a FeiCode PR is merged or Issue is closed to release voting quota."
+    cyberforums_feicode_onebox_enabled: "Enable rich FeiCode Onebox cards for public repositories, issues, pull requests, releases, and code snippets."
+  cyberforums_feicode:
+    errors:
+      webhook_secret_missing: "Webhook secret is not configured."
+      invalid_signature: "Webhook signature verification failed."
+      invalid_json: "Webhook request body is not valid JSON."

@@ -1,0 +1,199 @@
+// Cyberforums FeiCode Onebox Stylesheet
+// Follows Cyberforums design rules: Chinese weight 400, zero heavy shadows,
+// crisp borders, Discourse light/dark token compatibility, .cf-feicode-onebox scope.
+
+aside.onebox.cf-feicode-onebox {
+  border: 1px solid var(--primary-low);
+  border-radius: 8px;
+  background: var(--secondary);
+  padding: 14px 16px;
+  margin: 12px 0;
+  box-shadow: none;
+  font-weight: 400;
+
+  .cf-fc-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+    font-size: 0.85em;
+    color: var(--primary-medium);
+    font-weight: 400;
+  }
+
+  .cf-fc-brand {
+    display: inline-block;
+    padding: 1px 7px;
+    border-radius: 4px;
+    background: rgba(7, 113, 220, 0.1);
+    color: #0771dc;
+    font-size: 0.85em;
+    line-height: 1.5;
+    font-weight: 400;
+  }
+
+  .cf-fc-repo-link,
+  .cf-fc-repo-name {
+    color: var(--primary-high);
+    text-decoration: none;
+    font-weight: 400;
+    word-break: break-word;
+  }
+
+  .cf-fc-repo-link:hover {
+    color: #0771dc;
+    text-decoration: underline;
+  }
+
+  .cf-fc-body {
+    padding: 0;
+    margin: 0;
+  }
+
+  .cf-fc-title {
+    margin: 0 0 6px 0;
+    font-size: 1.05em;
+    line-height: 1.45;
+    font-weight: 400;
+
+    a {
+      color: var(--primary);
+      text-decoration: none;
+      font-weight: 400;
+
+      &:hover {
+        color: #0771dc;
+        text-decoration: underline;
+      }
+    }
+  }
+
+  .cf-fc-desc {
+    margin: 0 0 10px 0;
+    font-size: 0.92em;
+    line-height: 1.65;
+    color: var(--primary-high);
+    font-weight: 400;
+    white-space: pre-line;
+  }
+
+  .cf-fc-badge {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 0.82em;
+    line-height: 1.5;
+    font-weight: 400;
+  }
+
+  .cf-fc-badge--open {
+    background: rgba(76, 175, 80, 0.14);
+    color: #2e7d32;
+  }
+
+  .cf-fc-badge--closed {
+    background: var(--primary-very-low);
+    color: var(--primary-medium);
+  }
+
+  .cf-fc-badge--merged {
+    background: rgba(109, 74, 255, 0.12);
+    color: #5b3ce6;
+  }
+
+  .cf-fc-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    font-size: 0.84em;
+    color: var(--primary-medium);
+    font-weight: 400;
+  }
+
+  .cf-fc-meta-item {
+    display: inline-flex;
+    align-items: center;
+    font-weight: 400;
+  }
+
+  .cf-fc-tag,
+  .cf-fc-label {
+    padding: 1px 7px;
+    border-radius: 4px;
+    border: 1px solid var(--primary-low);
+    background: var(--primary-very-low);
+    color: var(--primary-high);
+    font-size: 0.92em;
+    font-weight: 400;
+  }
+
+  .cf-fc-assets {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    margin: 0 0 10px 0;
+    font-size: 0.85em;
+  }
+
+  .cf-fc-assets-label {
+    color: var(--primary-medium);
+    font-weight: 400;
+  }
+
+  .cf-fc-asset-link {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 4px;
+    border: 1px solid rgba(7, 113, 220, 0.28);
+    color: #0771dc;
+    text-decoration: none;
+    font-weight: 400;
+
+    &:hover {
+      background: rgba(7, 113, 220, 0.08);
+    }
+  }
+
+  .cf-fc-code {
+    margin-top: 6px;
+    border: 1px solid var(--primary-low);
+    border-radius: 6px;
+    background: var(--primary-very-low);
+    overflow-x: auto;
+    padding: 6px 0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.84em;
+    line-height: 1.55;
+  }
+
+  .cf-fc-code-row {
+    display: flex;
+    align-items: baseline;
+    padding: 0 12px 0 0;
+    min-width: max-content;
+  }
+
+  .cf-fc-ln {
+    flex: 0 0 auto;
+    min-width: 42px;
+    padding: 0 10px;
+    text-align: right;
+    color: var(--primary-medium);
+    user-select: none;
+    border-right: 1px solid var(--primary-low);
+    margin-right: 10px;
+  }
+
+  .cf-fc-src {
+    background: transparent;
+    padding: 0;
+    margin: 0;
+    color: var(--primary);
+    white-space: pre;
+    font-family: inherit;
+    font-size: inherit;
+  }
+}

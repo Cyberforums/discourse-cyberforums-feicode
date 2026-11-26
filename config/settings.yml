@@ -1,0 +1,31 @@
+plugins:
+  cyberforums_feicode_enabled:
+    default: false
+    client: false
+  cyberforums_feicode_base_url:
+    default: "https://feicode.com"
+    client: false
+  cyberforums_feicode_downloads_base_url:
+    default: "https://downloads.feicode.com"
+    client: false
+  cyberforums_feicode_webhook_secret:
+    default: ""
+    secret: true
+    client: false
+  cyberforums_feicode_api_token:
+    default: ""
+    secret: true
+    client: false
+  cyberforums_feicode_sync_tag:
+    default: "sync-to-feicode"
+    client: false
+  cyberforums_feicode_repo_map_json:
+    default: "{}"
+    textarea: true
+    client: false
+  cyberforums_feicode_auto_close_on_resolve:
+    default: false
+    client: false
+  cyberforums_feicode_onebox_enabled:
+    default: true
+    client: false
